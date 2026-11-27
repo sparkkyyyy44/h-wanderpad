@@ -1,0 +1,1 @@
+const firebaseConfig = {apiKey:'PASTE_YOUR_WEB_API_KEY',authDomain:'h-wanderpad-f9865.firebaseapp.com',projectId:'h-wanderpad-f9865',storageBucket:'h-wanderpad-f9865.firebasestorage.app',messagingSenderId:'249694378410',appId:'1:249694378410:web:702c501d72031b59bb33d3'};
