@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed(){return request.auth != null;}
+  function uid(){return request.auth.uid;}
+  function path(t){return /databases/$(database)/documents/trips/$(t);}
+  function member(t){return signed() && get(path(t)).data.deleted == false && uid() in get(path(t)).data.memberIds;}
+  function owner(t){return signed() && get(path(t)).data.ownerId == uid();}
+  function poll(t,p){return /databases/$(database)/documents/trips/$(t)/polls/$(p);}
+  function invite(c){return /databases/$(database)/documents/invites/$(c);}
+  match /users/{u}{allow read,write: if signed() && uid()==u;}
+  match /invites/{c}{
+   allow get: if signed();
+   allow create: if signed() && c.matches('[a-f0-9]{48}') && request.resource.data.keys().hasOnly(['tripId','title']) && getAfter(path(request.resource.data.tripId)).data.ownerId==uid() && getAfter(path(request.resource.data.tripId)).data.inviteCode==c && getAfter(path(request.resource.data.tripId)).data.deleted==false;
+   allow update: if owner(resource.data.tripId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title']) && request.resource.data.title == getAfter(path(resource.data.tripId)).data.title;
+   allow delete: if owner(resource.data.tripId);
+  }
+  match /trips/{t}{
+   allow read: if signed() && resource.data.deleted==false && uid() in resource.data.memberIds;
+   allow create: if signed() && request.resource.data.ownerId==uid() && request.resource.data.memberIds==[uid()] && request.resource.data.members.keys().hasOnly([uid()]) && request.resource.data.deleted==false && getAfter(invite(request.resource.data.inviteCode)).data.tripId==t;
+   allow update: if signed() && resource.data.deleted==false && (
+    (resource.data.ownerId==uid() && request.resource.data.ownerId==uid() && uid() in request.resource.data.memberIds && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title','subtitle','startDate','endDate','theme','areas','phases','memberIds','members','inviteCode','deleted']) && (request.resource.data.inviteCode==resource.data.inviteCode || (getAfter(invite(request.resource.data.inviteCode)).data.tripId==t && !existsAfter(invite(resource.data.inviteCode))))) ||
+    (uid() in resource.data.memberIds && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['areas','phases'])) ||
+    (!(uid() in resource.data.memberIds) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds','members','joinProof']) && request.resource.data.joinProof==resource.data.inviteCode && get(invite(request.resource.data.joinProof)).data.tripId==t && request.resource.data.memberIds==resource.data.memberIds.concat([uid()]) && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([uid()]) && request.resource.data.members[uid()].keys().hasOnly(['name','photoURL']) && request.resource.data.members[uid()].name is string && request.resource.data.members[uid()].photoURL is string)
+   );
+   match /{kind}/{item}{
+    allow read: if member(t) && kind in ['stays','days','tasks','polls','votes','chat'];
+    allow create: if kind in ['stays','days','tasks','polls'] && signed() && getAfter(path(t)).data.deleted==false && uid() in getAfter(path(t)).data.memberIds;
+    allow update,delete: if member(t) && kind in ['stays','days','tasks'];
+    allow update: if member(t) && kind=='polls' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title']);
+    allow delete: if member(t) && kind=='polls';
+    allow create: if kind=='chat' && member(t) && request.resource.data.keys().hasOnly(['uid','text','topic','at']) && request.resource.data.uid==uid() && request.resource.data.text is string && request.resource.data.text.size()<=10000 && request.resource.data.at==request.time;
+    allow delete: if kind=='chat' && member(t) && (resource.data.uid==uid() || owner(t));
+    allow create,update: if kind=='votes' && member(t) && request.resource.data.keys().hasOnly(['uid','pollId','option']) && request.resource.data.uid==uid() && item==request.resource.data.pollId+'_'+uid() && request.resource.data.option in get(poll(t,request.resource.data.pollId)).data.options;
+    allow delete: if kind=='votes' && member(t) && resource.data.uid==uid();
+   }
+  }
+ }
+}
